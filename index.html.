@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الممتحن المهني العراقي</title>
+<style>
+body{font-family:Tahoma,Arial;background:#f1f4f8;color:#172334;margin:0}
+header{background:#142b48;color:white;padding:24px;text-align:center}
+main{max-width:750px;margin:auto;padding:15px}
+.card{background:white;padding:17px;margin:12px 0;border-radius:14px;box-shadow:0 2px 8px #0001}
+button{border:0;border-radius:9px;padding:12px;margin:4px;background:#16834a;color:white;font-weight:bold}
+input,textarea,select{width:100%;box-sizing:border-box;padding:12px;margin:7px 0;border:1px solid #ccd3dd;border-radius:8px;font:inherit}
+textarea{min-height:80px}
+.tabs{display:flex;flex-wrap:wrap;gap:5px}
+.tabs button{flex:1;background:#142b48}
+.hidden{display:none}
+.question{border:1px solid #ddd;padding:12px;border-radius:10px;margin:10px 0}
+.option{display:block;padding:10px;border:1px solid #ddd;margin:7px 0;border-radius:8px}
+.good{background:#e5f5e9;padding:12px;border-radius:8px}
+</style>
+</head>
+<body>
+<header>
+<h1>الممتحن المهني العراقي</h1>
+<p>نظام الاختبارات التجريبية المهنية</p>
+</header>
+<main>
+<div class="tabs">
+<button onclick="show('add')">إضافة سؤال</button>
+<button onclick="show('bank')">بنك الأسئلة</button>
+<button onclick="show('exam')">امتحان تجريبي</button>
+<button onclick="show('results')">النتائج</button>
+</div>
+
+<section id="add" class="card">
+<h2>إضافة سؤال</h2>
+<label>المادة</label>
+<input id="subject" value="صيانة الحاسوب">
+<label>نص السؤال</label>
+<textarea id="question"></textarea>
+<label>نوع السؤال</label>
+<select id="type">
+<option value="mcq">اختيار من متعدد</option>
+<option value="multi">اختيارات متعددة</option>
+<option value="tf">صح أو خطأ</option>
+<option value="short">جواب قصير</option>
+<option value="definition">تعريف</option>
+<option value="blanks">أكمل الفراغات</option>
+<option value="enumerate">تعداد</option>
+<option value="essay">تحريري</option>
+</select>
+<div id="optionsBox">
+<label>الاختيارات، كل اختيار بسطر</label>
+<textarea id="options"></textarea>
+</div>
+<label>الإجابة الصحيحة أو النموذجية، كل إجابة بسطر</label>
+<textarea id="answer"></textarea>
+<label>درجة السؤال</label>
+<input id="points" type="number" value="5" min="1">
+<button onclick="addQuestion()">حفظ السؤال</button>
+<p id="message"></p>
+</section>
+
+<section id="bank" class="card hidden">
+<h2>بنك الأسئلة</h2>
+<input id="search" placeholder="بحث..." oninput="renderBank()">
+<div id="bankList"></div>
+<button onclick="exportBank()">تصدير الأسئلة</button>
+<label>استيراد الأسئلة</label>
+<input type="file" id="importFile" accept=".json" onchange="importBank(event)">
+</section>
+
+<section id="exam" class="card hidden">
+<h2>بدء امتحان تجريبي</h2>
+<label>اسم الطالب</label>
+<input id="student" placeholder="اسم الطالب">
+<label>مدة الامتحان بالدقائق</label>
+<input id="duration" type="number" value="60">
+<label>عدد الأسئلة</label>
+<input id="number" type="number" value="10">
+<button onclick="startExam()">ابدأ الامتحان</button>
+<div id="examArea"></div>
+</section>
+
+<section id="results" class="card hidden">
+<h2>نتائج الطلاب</h2>
+<div id="resultsList"></div>
+</section>
+</main>
+
+<script>
+let bank=JSON.parse(localStorage.getItem('exam_bank')||'[]');
+let results=JSON.parse(localStorage.getItem('exam_results')||'[]');
+let exam=[],answers={},index=0,student='',remaining=0,timer=null;
+
+const seed={
+subject:'صيانة الحاسوب',
+question:'كيف تشخّص أعطال المنفذ المتوازي (Parallel Port)؟',
+type:'multi',
+options:[
+'تلف كلي أو جزئي في شريحة الإدخال والإخراج (I/O)',
+'فحص الفيوز أو مقاومة الفيوز',
+'مراجعة نقاط اللحام في سوكيت المنفذ على اللوحة الأم',
+'تغيير بطارية CMOS',
+'فحص مروحة المعالج'
+],
+answer:[
+'تلف كلي أو جزئي في شريحة الإدخال والإخراج (I/O)',
+'فحص الفيوز أو مقاومة الفيوز',
+'مراجعة نقاط اللحام في سوكيت المنفذ على اللوحة الأم'
+],
+points:5
+};
+if(!bank.some(q=>q.question===seed.question)){bank.push(seed);save()}
+
+function save(){
+localStorage.setItem('exam_bank',JSON.stringify(bank));
+localStorage.setItem('exam_results',JSON.stringify(results));
+}
+function show(id){
+document.querySelectorAll('main section').forEach(s=>s.classList.add('hidden'));
+document.getElementById(id).classList.remove('hidden');
+if(id==='bank')renderBank();
+if(id==='results')renderResults();
+}
+function addQuestion(){
+let q={
+subject:subject.value.trim(),
+question:question.value.trim(),
+type:type.value,
+options:options.value.split('\n').map(x=>x.trim()).filter(Boolean),
+answer:['multi','blanks','enumerate'].includes(type.value)?answer.value.split('\n').map(x=>x.trim()).filter(Boolean):answer.value.trim(),
+points:Number(points.value)||5
+};
+if(!q.question||!q.answer.length){message.textContent='أكمل السؤال والإجابة';return}
+if(['mcq','multi'].includes(q.type)&&q.options.length<2){message.textContent='أدخل الاختيارات';return}
+bank.push(q);save();
+question.value='';options.value='';answer.value='';
+message.textContent='تم حفظ السؤال بنجاح';
+}
+function renderBank(){
+let term=search.value.toLowerCase();
+bankList.innerHTML=bank.filter(q=>(q.question+q.subject).toLowerCase().includes(term)).map((q,i)=>`
+<div class="question">
+<b>${q.subject}</b><p>${q.question}</p>
+<div class="good">الإجابة: ${Array.isArray(q.answer)?q.answer.join('، '):q.answer}</div>
+<button onclick="deleteQuestion(${i})">حذف</button>
+</div>`).join('')||'لا توجد أسئلة';
+}
+function deleteQuestion(i){
+if(confirm('حذف السؤال؟')){bank.splice(i,1);save();renderBank()}
+}
+function exportBank(){
+let blob=new Blob([JSON.stringify(bank)],{type:'application/json'});
+let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='exam-questions.json';a.click();
+}
+function importBank(e){
+let f=e.target.files[0];if(!f)return;
+let reader=new FileReader();
+reader.onload=()=>{
+try{let data=JSON.parse(reader.result);if(!Array.isArray(data))throw 0;bank=data;save();renderBank();alert('تم الاستيراد')}
+catch{alert('ملف غير صالح')}
+};
+reader.readAsText(f);
+}
+function startExam(){
+student=document.getElementById('student').value.trim();
+if(!student){alert('اكتب اسم الطالب');return}
+if(!bank.length){alert('أضف أسئلة أولاً');return}
+exam=[...bank].sort(()=>Math.random()-.5).slice(0,Math.min(Number(number.value)||10,bank.length));
+answers={};index=0;
+remaining=Math.max(1,Number(duration.value)||60)*60;
+show('exam');
+renderQuestion();
+clearInterval(timer);
+timer=setInterval(()=>{
+remaining--;
+let clock=document.getElementById('clock');
+if(clock)clock.textContent=Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0');
+if(remaining<=0)finishExam();
+},1000);
+}
+function renderQuestion(){
+let q=exam[index],html=`<hr><p>السؤال ${index+1} من ${exam.length}</p><b id="clock">${Math.floor(remaining/60)}:${String(remaining%60).padStart(2,'0')}</b><h3>${q.question}</h3>`;
+if(q.type==='mcq'||q.type==='tf'){
+let opts=q.type==='tf'?['صح','خطأ']:q.options;
+html+=opts.map(o=>`<label class="option"><input type="radio" name="ans" value="${o}" ${answers[q.question]===o?'checked':''}> ${o}</label>`).join('');
+}else if(q.type==='multi'){
+html+='<p>اختر جميع الإجابات الصحيحة</p>'+q.options.map(o=>`<label class="option"><input type="checkbox" name="ans" value="${o}" ${(answers[q.question]||[]).includes(o)?'checked':''}> ${o}</label>`).join('');
+}else{
+html+=`<textarea id="written" placeholder="اكتب إجابتك">${answers[q.question]||''}</textarea>`;
+}
+html+='<button onclick="nextQuestion()">التالي</button><button onclick="finishExam()">تسليم الامتحان</button>';
+examArea.innerHTML=html;
+}
+function nextQuestion(){
+let q=exam[index];
+if(q.type==='multi')answers[q.question]=[...document.querySelectorAll('input[name=ans]:checked')].map(x=>x.value);
+else if(q.type==='mcq'||q.type==='tf')answers[q.question]=document.querySelector('input[name=ans]:checked')?.value||'';
+else answers[q.question]=document.getElementById('written')?.value||'';
+if(index<exam.length-1){index++;renderQuestion()}else finishExam();
+}
+function finishExam(){
+if(!exam.length)return;
+let q=exam[index];
+if(q.type==='multi')answers[q.question]=[...document.querySelectorAll('input[name=ans]:checked')].map(x=>x.value);
+else if(q.type==='mcq'||q.type==='tf')answers[q.question]=document.querySelector('input[name=ans]:checked')?.value||'';
+else answers[q.question]=document.getElementById('written')?.value||'';
+clearInterval(timer);
+let score=0,total=exam.reduce((s,q)=>s+q.points,0),manual=0;
+exam.forEach(q=>{
+let a=answers[q.question],correct=q.answer;
+if(['definition','short','essay','enumerate','blanks'].includes(q.type)){manual+=q.points;return}
+if(q.type==='multi'){
+if(Array.isArray(a)&&a.length===correct.length&&correct.every(x=>a.includes(x)))score+=q.points;
+}else if(String(a).trim()===String(correct).trim())score+=q.points;
+});
+let record={student,date:new Date().toLocaleString('ar-IQ'),score,total,manual};
+results.unshift(record);save();
+examArea.innerHTML=`<h2>انتهى الامتحان</h2><p>الطالب: ${student}</p><h2>الدرجة الموضوعية: ${score}</h2><p>الأسئلة التي تحتاج تصحيحاً يدوياً: ${manual} درجة</p><button onclick="show('exam')">امتحان جديد</button>`;
+exam=[];
+}
+function renderResults(){
+resultsList.innerHTML=results.map(r=>`<div class="question"><b>${r.student}</b><p>${r.date}</p><b>${r.score} من ${r.total}</b><p>درجات تحتاج تصحيحاً يدوياً: ${r.manual}</p></div>`).join('')||'لا توجد نتائج';
+}
+</script>
+</body>
+</html>
